@@ -158,7 +158,7 @@ def main():
     dry_run = os.getenv("DRY_RUN") == "1"
     names = ["BROKER_RADAR_KEY"]
     if not dry_run:
-        names.extend(("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"))
+        names.extend(("BOT_TOKEN", "TELEGRAM_CHAT_ID"))
     missing = [name for name in names if not os.getenv(name)]
     if missing:
         raise SystemExit("Set " + ", ".join(missing))
@@ -171,7 +171,7 @@ def main():
             return
         await asyncio.to_thread(
             send_message,
-            os.environ["TELEGRAM_BOT_TOKEN"],
+            os.environ["BOT_TOKEN"],
             os.environ["TELEGRAM_CHAT_ID"],
             message,
         )
@@ -181,7 +181,7 @@ def main():
         if dry_run:
             await prices
         else:
-            await asyncio.gather(prices, welcome_users(os.environ["TELEGRAM_BOT_TOKEN"]))
+            await asyncio.gather(prices, welcome_users(os.environ["BOT_TOKEN"]))
 
     asyncio.run(run())
 
