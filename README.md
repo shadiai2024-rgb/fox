@@ -1,11 +1,10 @@
-# ربات خوش‌آمدگویی تلگرام
+# ربات تلگرام آکادمی احسان توکلی
 
-کاربر با زدن Start در چت خصوصی، پیام «به آکادمی احسان توکلی خوش آمدید! 🌟» را می‌گیرد.
+دستور `/start` پیام خوش‌آمدگویی و منوی دوره‌ها، منابع آموزشی، درباره آکادمی و پشتیبانی را باز می‌کند.
 
-در Render نوع سرویس Background Worker، شاخهٔ main و Runtime را Python انتخاب کنید.
+در Render یک **Web Service** با شاخهٔ `main` و محیط Python بسازید.
 
-- Build Command: `python -m py_compile bot.py`
-- Start Command: `python bot.py`
+- Build Command: `python3 -m py_compile bot.py`
+- Start Command: `python3 bot.py`
+- Health Check Path: `/health`
 - Environment Variables: مقدار `BOT_TOKEN` را از BotFather وارد کنید.
-
-ربات فقط از کتابخانهٔ استاندارد پایتون استفاده می‌کند.
