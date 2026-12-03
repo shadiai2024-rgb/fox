@@ -67,9 +67,31 @@ def handle_update(token, update):
 
     message = update.get("message", {})
     chat = message.get("chat", {})
-    words = message.get("text", "").split()
-    if chat.get("type") == "private" and words and words[0].split("@", 1)[0] in {"/start", "/menu"}:
-        telegram_request(token, "sendMessage", {"chat_id": chat["id"], **menu_page("home")})
+    if chat.get("type") != "private":
+        return
+
+    text = message.get("text", "").strip()
+    words = text.split()
+    if words and words[0].split("@", 1)[0] in {"/start", "/menu"}:
+        buttons = [{"text": title} for title, _ in SECTIONS.values()]
+        telegram_request(token, "sendMessage", {
+            "chat_id": chat["id"],
+            "text": f"{WELCOME}\n\nیک بخش رو انتخاب کن.",
+            "reply_markup": {
+                "keyboard": [buttons[:2], buttons[2:]],
+                "resize_keyboard": True,
+                "is_persistent": True,
+            },
+        })
+        return
+
+    for title, description in SECTIONS.values():
+        if text == title:
+            telegram_request(token, "sendMessage", {
+                "chat_id": chat["id"],
+                "text": f"{title}\n\n{description}",
+            })
+            return
 
 
 async def welcome_users(token):
