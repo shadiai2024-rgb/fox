@@ -21,8 +21,55 @@ def telegram_request(token, method, fields, timeout=15):
     return body.get("result")
 
 
-def send_message(token, chat_id, message):
-    telegram_request(token, "sendMessage", {"chat_id": chat_id, "text": message})
+WELCOME = "به آکادمی احسان توکلی خوش آمدید! 🌟"
+SECTIONS = {
+    "courses": ("🎓 دوره‌ها", "معرفی دوره‌ها و جزئیات ثبت‌نام در این بخش قرار می‌گیره."),
+    "resources": ("📚 منابع آموزشی", "منابع و مطالب آموزشی در این بخش قرار می‌گیرن."),
+    "about": ("👤 درباره آکادمی", "اطلاعات آکادمی و معرفی مدرس در این بخش قرار می‌گیره."),
+    "support": ("💬 پشتیبانی", "راه‌های ارتباط با آکادمی در این بخش قرار می‌گیرن."),
+}
+
+
+def menu_page(page):
+    if page == "home":
+        buttons = [
+            {"text": title, "callback_data": key}
+            for key, (title, _) in SECTIONS.items()
+        ]
+        return {
+            "text": f"{WELCOME}\n\nیک بخش رو انتخاب کن.",
+            "reply_markup": {"inline_keyboard": [buttons[:2], buttons[2:]]},
+        }
+
+    title, description = SECTIONS[page]
+    return {
+        "text": f"{title}\n\n{description}",
+        "reply_markup": {
+            "inline_keyboard": [[{"text": "↩️ منوی اصلی", "callback_data": "home"}]]
+        },
+    }
+
+
+def handle_update(token, update):
+    callback = update.get("callback_query")
+    if callback:
+        telegram_request(token, "answerCallbackQuery", {"callback_query_id": callback["id"]})
+        page = callback.get("data")
+        message = callback.get("message", {})
+        chat = message.get("chat", {})
+        if chat.get("type") == "private" and (page == "home" or page in SECTIONS):
+            telegram_request(token, "editMessageText", {
+                "chat_id": chat["id"],
+                "message_id": message["message_id"],
+                **menu_page(page),
+            })
+        return
+
+    message = update.get("message", {})
+    chat = message.get("chat", {})
+    words = message.get("text", "").split()
+    if chat.get("type") == "private" and words and words[0].split("@", 1)[0] == "/start":
+        telegram_request(token, "sendMessage", {"chat_id": chat["id"], **menu_page("home")})
 
 
 async def welcome_users(token):
@@ -31,18 +78,14 @@ async def welcome_users(token):
         try:
             updates = await asyncio.to_thread(
                 telegram_request, token, "getUpdates",
-                {"offset": offset, "timeout": 25, "allowed_updates": ["message"]},
+                {"offset": offset, "timeout": 25, "allowed_updates": ["message", "callback_query"]},
                 35,
             )
             for update in updates:
-                message = update.get("message", {})
-                chat = message.get("chat", {})
-                words = message.get("text", "").split()
-                if chat.get("type") == "private" and words and words[0].split("@", 1)[0] == "/start":
-                    await asyncio.to_thread(
-                        send_message, token, chat["id"],
-                        "به آکادمی احسان توکلی خوش آمدید! 🌟",
-                    )
+                try:
+                    await asyncio.to_thread(handle_update, token, update)
+                except Exception as error:
+                    logging.warning("Telegram menu update failed (%s).", type(error).__name__)
                 offset = update["update_id"] + 1
         except Exception as error:
             logging.warning("Telegram command polling failed (%s).", type(error).__name__)
