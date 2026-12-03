@@ -2,6 +2,8 @@ import asyncio
 import json
 import logging
 import os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 from urllib.request import Request, urlopen
 
 
@@ -47,10 +49,23 @@ async def welcome_users(token):
             await asyncio.sleep(5)
 
 
+class HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path not in {"/", "/health"}:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain")
+        self.end_headers()
+        self.wfile.write(b"OK")
+
+
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     token = os.getenv("BOT_TOKEN")
     if not token:
         raise SystemExit("Set BOT_TOKEN.")
-    logging.info("Telegram welcome bot started.")
-    asyncio.run(welcome_users(token))
+    with ThreadingHTTPServer(("0.0.0.0", int(os.getenv("PORT", "10000"))), HealthHandler) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        logging.info("Telegram welcome bot started.")
+        asyncio.run(welcome_users(token))
