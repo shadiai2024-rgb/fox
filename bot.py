@@ -3,6 +3,7 @@ import json
 import logging
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from threading import Thread
 from urllib.request import Request, urlopen
 
@@ -22,12 +23,23 @@ def telegram_request(token, method, fields, timeout=15):
 
 
 WELCOME = "به آکادمی احسان توکلی خوش آمدید! 🌟"
-SECTIONS = {
-    "courses": ("🎓 دوره‌ها", "معرفی دوره‌ها و جزئیات ثبت‌نام در این بخش قرار می‌گیره."),
-    "resources": ("📚 منابع آموزشی", "منابع و مطالب آموزشی در این بخش قرار می‌گیرن."),
-    "about": ("👤 درباره آکادمی", "اطلاعات آکادمی و معرفی مدرس در این بخش قرار می‌گیره."),
-    "support": ("💬 پشتیبانی", "برای پشتیبانی، در اینستاگرام به ما پیام بده:\nhttps://www.instagram.com/ehsantavakkoliii/"),
-}
+CONTENT_DIR = Path(__file__).with_name("content")
+SECTION_ORDER = ("courses", "resources", "about", "support")
+
+
+def load_sections():
+    sections = {}
+    for key in SECTION_ORDER:
+        text = (CONTENT_DIR / f"{key}.txt").read_text(encoding="utf-8").strip()
+        title, _, description = text.partition("\n")
+        if not title.strip() or not description.strip():
+            raise ValueError(f"{key}.txt needs a title and body")
+        sections[key] = (title.strip(), description.strip())
+    return sections
+
+
+SECTIONS = load_sections()
+
 
 
 def menu_page(page):
