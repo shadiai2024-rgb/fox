@@ -68,11 +68,20 @@ def handle_update(token, update):
     message = update.get("message", {})
     chat = message.get("chat", {})
     words = message.get("text", "").split()
-    if chat.get("type") == "private" and words and words[0].split("@", 1)[0] == "/start":
+    if chat.get("type") == "private" and words and words[0].split("@", 1)[0] in {"/start", "/menu"}:
         telegram_request(token, "sendMessage", {"chat_id": chat["id"], **menu_page("home")})
 
 
 async def welcome_users(token):
+    try:
+        await asyncio.to_thread(telegram_request, token, "setMyCommands", {
+            "commands": [
+                {"command": "start", "description": "شروع و خوش‌آمدگویی"},
+                {"command": "menu", "description": "باز کردن منوی آکادمی"},
+            ],
+        })
+    except Exception as error:
+        logging.warning("Telegram command registration failed (%s).", type(error).__name__)
     offset = 0
     while True:
         try:
