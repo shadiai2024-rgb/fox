@@ -1,10 +1,11 @@
 services:
-  - type: worker
-    name: fox-telegram-alerts
+  - type: web
+    name: fox-telegram-bot
     runtime: python
     plan: starter
-    buildCommand: python -m py_compile bot.py
-    startCommand: python bot.py
+    buildCommand: python3 -m py_compile bot.py
+    startCommand: python3 bot.py
+    healthCheckPath: /health
     envVars:
       - key: BOT_TOKEN
         sync: false
