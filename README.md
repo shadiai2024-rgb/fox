@@ -11,9 +11,9 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 read -rs -p 'Broker Radar key: ' BROKER_RADAR_KEY; echo
-read -rs -p 'Telegram bot token: ' TELEGRAM_BOT_TOKEN; echo
+read -rs -p 'Telegram bot token: ' BOT_TOKEN; echo
 read -r -p 'Telegram chat ID or @channel: ' TELEGRAM_CHAT_ID
-export BROKER_RADAR_KEY TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID
+export BROKER_RADAR_KEY BOT_TOKEN TELEGRAM_CHAT_ID
 export ALERT_PERCENT=1
 python bot.py
 ```
