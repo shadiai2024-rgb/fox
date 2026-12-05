@@ -1,8 +1,13 @@
+from contextlib import closing
+from registration import BACK, database, respond
+from admin import AdminHandler
+
 import asyncio
 import json
 import logging
+import sqlite3
 import os
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 from urllib.request import Request, urlopen
@@ -42,68 +47,30 @@ SECTIONS = load_sections()
 
 
 
-def menu_page(page):
-    if page == "home":
-        buttons = [
-            {"text": title, "callback_data": key}
-            for key, (title, _) in SECTIONS.items()
-        ]
-        return {
-            "text": f"{WELCOME}\n\nیک بخش رو انتخاب کن.",
-            "reply_markup": {"inline_keyboard": [buttons[:2], buttons[2:]]},
-        }
-
-    title, description = SECTIONS[page]
-    return {
-        "text": f"{title}\n\n{description}",
-        "reply_markup": {
-            "inline_keyboard": [[{"text": "↩️ منوی اصلی", "callback_data": "home"}]]
-        },
-    }
-
-
 def handle_update(token, update):
-    callback = update.get("callback_query")
-    if callback:
-        telegram_request(token, "answerCallbackQuery", {"callback_query_id": callback["id"]})
-        page = callback.get("data")
-        message = callback.get("message", {})
-        chat = message.get("chat", {})
-        if chat.get("type") == "private" and (page == "home" or page in SECTIONS):
-            telegram_request(token, "editMessageText", {
-                "chat_id": chat["id"],
-                "message_id": message["message_id"],
-                **menu_page(page),
-            })
-        return
-
-    message = update.get("message", {})
+    callback = update.get("callback_query", {})
+    message = callback.get("message") or update.get("message", {})
     chat = message.get("chat", {})
     if chat.get("type") != "private":
         return
-
     text = message.get("text", "").strip()
-    words = text.split()
-    if words and words[0].split("@", 1)[0] in {"/start", "/menu"}:
+    if callback:
+        telegram_request(token, "answerCallbackQuery", {"callback_query_id": callback["id"]})
+        page = callback.get("data")
+        text = SECTIONS[page][0] if page in SECTIONS else BACK
+    command = text.split("@", 1)[0].split(" ", 1)[0]
+    if command in {"/start", "/menu"} or text == BACK:
         buttons = [{"text": title} for title, _ in SECTIONS.values()]
-        telegram_request(token, "sendMessage", {
-            "chat_id": chat["id"],
-            "text": f"{WELCOME}\n\nیک بخش رو انتخاب کن.",
-            "reply_markup": {
-                "keyboard": [buttons[:2], buttons[2:]],
-                "resize_keyboard": True,
-                "is_persistent": True,
-            },
-        })
-        return
-
-    for title, description in SECTIONS.values():
-        if text == title:
-            telegram_request(token, "sendMessage", {
-                "chat_id": chat["id"],
-                "text": f"{title}\n\n{description}",
-            })
-            return
+        reply = {"text": f"{WELCOME}\n\nیک بخش رو انتخاب کن.",
+                 "reply_markup": {"keyboard": [buttons[:2], buttons[2:]], "resize_keyboard": True, "is_persistent": True}}
+    else:
+        try:
+            with closing(database()) as db, db:
+                reply = respond(db, chat["id"], text, message.get("contact"), SECTIONS)
+        except sqlite3.OperationalError:
+            logging.error("Registration database unavailable")
+            reply = {"text": "ثبت‌نام موقتاً در دسترس نیست. لطفاً کمی بعد دوباره امتحان کن."}
+    telegram_request(token, "sendMessage", {"chat_id": chat["id"], **reply})
 
 
 async def welcome_users(token):
@@ -135,23 +102,12 @@ async def welcome_users(token):
             await asyncio.sleep(5)
 
 
-class HealthHandler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        if self.path not in {"/", "/health"}:
-            self.send_error(404)
-            return
-        self.send_response(200)
-        self.send_header("Content-Type", "text/plain")
-        self.end_headers()
-        self.wfile.write(b"OK")
-
-
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     token = os.getenv("BOT_TOKEN")
     if not token:
         raise SystemExit("Set BOT_TOKEN.")
-    with ThreadingHTTPServer(("0.0.0.0", int(os.getenv("PORT", "10000"))), HealthHandler) as server:
+    with ThreadingHTTPServer(("0.0.0.0", int(os.getenv("PORT", "10000"))), AdminHandler) as server:
         Thread(target=server.serve_forever, daemon=True).start()
         logging.info("Telegram welcome bot started.")
         asyncio.run(welcome_users(token))
