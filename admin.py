@@ -2,17 +2,15 @@ import base64
 import hashlib
 import hmac
 import os
-import sqlite3
 import time
 from collections import deque
-from contextlib import closing
 from html import escape
 from http.server import BaseHTTPRequestHandler
 from io import BytesIO
 from threading import Lock
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from registration import CHOICES, database
+from registration import DatabaseUnavailable, CHOICES, database
 
 HEADINGS = ["شماره موبایل", "دوره", "سطح تجربه", "موضوع پشتیبانی", "تاریخ ثبت (UTC)"]
 failures = deque()
@@ -77,10 +75,10 @@ class AdminHandler(BaseHTTPRequestHandler):
         filters = {k: params[k][0] for k in ("course", "level", "topic") if params.get(k)}
         where = "phone IS NOT NULL" + "".join(f" AND {key}=?" for key in filters)
         try:
-            with closing(database()) as db:
-                rows = db.execute("SELECT phone,course,level,topic,registered FROM members WHERE "
+            with database() as execute:
+                rows = execute("SELECT phone,course,level,topic,registered FROM members WHERE "
                                   + where + " ORDER BY registered DESC,chat", tuple(filters.values())).fetchall()
-        except sqlite3.Error:
+        except DatabaseUnavailable:
             self.reply(503, b"Database unavailable.")
             return
         if url.path == "/admin/export":

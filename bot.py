@@ -1,11 +1,9 @@
-from contextlib import closing
-from registration import BACK, database, respond
+from registration import DatabaseUnavailable, BACK, database, respond
 from admin import AdminHandler
 
 import asyncio
 import json
 import logging
-import sqlite3
 import os
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -65,9 +63,9 @@ def handle_update(token, update):
                  "reply_markup": {"keyboard": [buttons[:2], buttons[2:]], "resize_keyboard": True, "is_persistent": True}}
     else:
         try:
-            with closing(database()) as db, db:
-                reply = respond(db, chat["id"], text, message.get("contact"), SECTIONS)
-        except sqlite3.OperationalError:
+            with database() as execute:
+                reply = respond(execute, chat["id"], text, message.get("contact"), SECTIONS)
+        except DatabaseUnavailable:
             logging.error("Registration database unavailable")
             reply = {"text": "ثبت‌نام موقتاً در دسترس نیست. لطفاً کمی بعد دوباره امتحان کن."}
     telegram_request(token, "sendMessage", {"chat_id": chat["id"], **reply})

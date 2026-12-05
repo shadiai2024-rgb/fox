@@ -1,3 +1,5 @@
+from contextlib import contextmanager, closing
+
 import json
 import os
 import re
@@ -8,31 +10,52 @@ CHOICES = json.loads((Path(__file__).parent / "content/choices.json").read_text(
 BACK = "↩️ منوی اصلی"
 
 
+class DatabaseUnavailable(RuntimeError):
+    pass
+
+
+@contextmanager
 def database():
-    path = os.getenv("REGISTRATION_DB", "/var/data/fox.sqlite3")
-    db = sqlite3.connect(path, timeout=10)
-    db.row_factory = sqlite3.Row
-    db.execute("""CREATE TABLE IF NOT EXISTS members (
-        chat INTEGER PRIMARY KEY, phone TEXT, pending TEXT, course TEXT,
-        level TEXT, topic TEXT, registered TEXT)""")
-    return db
+    url = os.getenv("DATABASE_URL")
+    driver = sqlite3
+    if url:
+        try:
+            import psycopg as driver
+        except ImportError as error:
+            raise DatabaseUnavailable("Install requirements.txt before starting.") from error
+    try:
+        if url:
+            connection = driver.connect(url, connect_timeout=10)
+        else:
+            connection = sqlite3.connect(os.getenv("REGISTRATION_DB", "/var/data/fox.sqlite3"), timeout=10)
+        with closing(connection) as db, db:
+            db.execute("""CREATE TABLE IF NOT EXISTS members (
+                chat BIGINT PRIMARY KEY, phone TEXT, pending TEXT, course TEXT,
+                level TEXT, topic TEXT, registered TEXT)""")
+
+            def execute(sql, params=()):
+                return db.execute(sql.replace("?", "%s") if url else sql, params)
+
+            yield execute
+    except driver.Error as error:
+        raise DatabaseUnavailable(type(error).__name__) from error
 
 
 def keyboard(labels):
     return {"keyboard": [[{"text": label}] for label in labels + [BACK]], "resize_keyboard": True}
 
 
-def respond(db, chat, text, contact, sections):
+def respond(execute, chat, text, contact, sections):
     targets = {title: key for key, (title, _) in sections.items()}
     for key in ("courses", "support", "levels"):
         targets.update(dict.fromkeys(CHOICES[key], key))
     key = targets.get(text)
-    member = db.execute("SELECT * FROM members WHERE chat=?", (chat,)).fetchone()
-    pending = member["pending"] if member else None
-    if not member or not member["phone"]:
+    member = execute("SELECT phone,pending FROM members WHERE chat=?", (chat,)).fetchone()
+    pending = member[1] if member else None
+    if not member or not member[0]:
         if key or not pending:
             destination = key if key in sections else "courses"
-            db.execute("""INSERT INTO members(chat,pending) VALUES(?,?)
+            execute("""INSERT INTO members(chat,pending) VALUES(?,?)
                 ON CONFLICT(chat) DO UPDATE SET pending=excluded.pending""", (chat, destination))
             phone = None
         else:
@@ -49,16 +72,16 @@ def respond(db, chat, text, contact, sections):
         if not phone:
             return {"text": "برای ثبت‌نام، شماره موبایل خود را وارد کنید یا دکمهٔ زیر را بزنید. شماره در آکادمی ذخیره می‌شود.\nنمونهٔ قالب: 09xxxxxxxxx یا شماره با کد کشور",
                     "reply_markup": {"keyboard": [[{"text": "📱 اشتراک شماره من", "request_contact": True}], [BACK]], "resize_keyboard": True}}
-        db.execute("UPDATE members SET phone=?,registered=CURRENT_TIMESTAMP,pending=NULL WHERE chat=?", (phone, chat))
+        execute("UPDATE members SET phone=?,registered=CAST(CURRENT_TIMESTAMP AS TEXT),pending=NULL WHERE chat=?", (phone, chat))
         key, text = pending, ""
     if key == "courses" and text in CHOICES["courses"]:
-        db.execute("UPDATE members SET course=?,pending='level' WHERE chat=?", (text, chat))
+        execute("UPDATE members SET course=?,pending='level' WHERE chat=?", (text, chat))
         return {"text": f"{text}\nسطح تجربه‌ات در معامله‌گری چقدره؟", "reply_markup": keyboard(CHOICES["levels"])}
     if key == "levels" and pending == "level":
-        db.execute("UPDATE members SET level=?,pending=NULL WHERE chat=?", (text, chat))
+        execute("UPDATE members SET level=?,pending=NULL WHERE chat=?", (text, chat))
         return {"text": "علاقه‌مندی به دوره و سطح تجربه‌ات ثبت شد.", "reply_markup": keyboard(CHOICES["courses"])}
     if key == "support" and text in CHOICES["support"]:
-        db.execute("UPDATE members SET topic=? WHERE chat=?", (text, chat))
+        execute("UPDATE members SET topic=? WHERE chat=?", (text, chat))
         return {"text": f"{text}\n\n{sections['support'][1]}", "reply_markup": keyboard(CHOICES["support"])}
     if key in ("courses", "support"):
         return {"text": "کدام دوره مدنظرت است؟" if key == "courses" else "دربارهٔ چه موضوعی سؤال داری؟", "reply_markup": keyboard(CHOICES[key])}
