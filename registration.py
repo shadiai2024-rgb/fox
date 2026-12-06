@@ -41,8 +41,15 @@ def database():
         raise DatabaseUnavailable(type(error).__name__) from error
 
 
-def keyboard(labels):
-    return {"keyboard": [[{"text": label}] for label in labels + [BACK]], "resize_keyboard": True}
+def keyboard(options, *, back=True):
+    rows = [[{"text": label, "callback_data": key}] for key, label in options]
+    if back:
+        rows.append([{"text": BACK, "callback_data": "home"}])
+    return {"inline_keyboard": rows}
+
+
+def section_keyboard(group):
+    return keyboard((f"{group}:{index}", label) for index, label in enumerate(CHOICES[group]))
 
 
 def respond(execute, chat, text, contact, sections):
@@ -70,21 +77,21 @@ def respond(execute, chat, text, contact, sections):
             if contact and contact.get("user_id") != chat:
                 phone = None
         if not phone:
-            return {"text": "برای ثبت‌نام، شماره موبایل خود را وارد کنید یا دکمهٔ زیر را بزنید. شماره در آکادمی ذخیره می‌شود.\nنمونهٔ قالب: 09xxxxxxxxx یا شماره با کد کشور",
-                    "reply_markup": {"keyboard": [[{"text": "📱 اشتراک شماره من", "request_contact": True}], [BACK]], "resize_keyboard": True}}
+            return {"text": "برای ثبت‌نام، شماره موبایل خود را در همین چت وارد کنید. شماره در آکادمی ذخیره می‌شود.\nنمونهٔ قالب: 09xxxxxxxxx یا شماره با کد کشور",
+                    "reply_markup": keyboard([])}
         execute("UPDATE members SET phone=?,registered=CAST(CURRENT_TIMESTAMP AS TEXT),pending=NULL WHERE chat=?", (phone, chat))
         key, text = pending, ""
     if key == "courses" and text in CHOICES["courses"]:
         execute("UPDATE members SET course=?,pending='level' WHERE chat=?", (text, chat))
-        return {"text": f"{text}\nسطح تجربه‌ات در معامله‌گری چقدره؟", "reply_markup": keyboard(CHOICES["levels"])}
+        return {"text": f"{text}\nسطح تجربه‌ات در معامله‌گری چقدره؟", "reply_markup": section_keyboard("levels")}
     if key == "levels" and pending == "level":
         execute("UPDATE members SET level=?,pending=NULL WHERE chat=?", (text, chat))
-        return {"text": "علاقه‌مندی به دوره و سطح تجربه‌ات ثبت شد.", "reply_markup": keyboard(CHOICES["courses"])}
+        return {"text": "علاقه‌مندی به دوره و سطح تجربه‌ات ثبت شد.", "reply_markup": section_keyboard("courses")}
     if key == "support" and text in CHOICES["support"]:
         execute("UPDATE members SET topic=? WHERE chat=?", (text, chat))
-        return {"text": f"{text}\n\n{sections['support'][1]}", "reply_markup": keyboard(CHOICES["support"])}
+        return {"text": f"{text}\n\n{sections['support'][1]}", "reply_markup": section_keyboard("support")}
     if key in ("courses", "support"):
-        return {"text": "کدام دوره مدنظرت است؟" if key == "courses" else "دربارهٔ چه موضوعی سؤال داری؟", "reply_markup": keyboard(CHOICES[key])}
+        return {"text": "کدام دوره مدنظرت است؟" if key == "courses" else "دربارهٔ چه موضوعی سؤال داری؟", "reply_markup": section_keyboard(key)}
     if key in sections:
         return {"text": sections[key][1], "reply_markup": keyboard([])}
     return {"text": "از منوی اصلی یک بخش را انتخاب کن.", "reply_markup": keyboard([])}

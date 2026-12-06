@@ -1,4 +1,4 @@
-from registration import DatabaseUnavailable, BACK, database, respond
+from registration import DatabaseUnavailable, BACK, CHOICES, database, keyboard, respond
 from admin import AdminHandler
 
 import asyncio
@@ -42,6 +42,12 @@ def load_sections():
 
 
 SECTIONS = load_sections()
+CALLBACK_TEXT = {
+    "home": BACK,
+    **{key: title for key, (title, _) in SECTIONS.items()},
+    **{f"{group}:{index}": label
+       for group, labels in CHOICES.items() for index, label in enumerate(labels)},
+}
 
 
 
@@ -54,13 +60,20 @@ def handle_update(token, update):
     text = message.get("text", "").strip()
     if callback:
         telegram_request(token, "answerCallbackQuery", {"callback_query_id": callback["id"]})
-        page = callback.get("data")
-        text = SECTIONS[page][0] if page in SECTIONS else BACK
+        text = CALLBACK_TEXT.get(callback.get("data"))
+        if text is None:
+            return
+
     command = text.split("@", 1)[0].split(" ", 1)[0]
+    if command in {"/start", "/menu"}:
+        # Clear reply keyboards left behind by earlier versions of the bot.
+        telegram_request(token, "sendMessage", {
+            "chat_id": chat["id"], "text": WELCOME,
+            "reply_markup": {"remove_keyboard": True},
+        })
     if command in {"/start", "/menu"} or text == BACK:
-        buttons = [{"text": title} for title, _ in SECTIONS.values()]
-        reply = {"text": f"{WELCOME}\n\nیک بخش رو انتخاب کن.",
-                 "reply_markup": {"keyboard": [buttons[:2], buttons[2:]], "resize_keyboard": True, "is_persistent": True}}
+        reply = {"text": "یک بخش رو انتخاب کن.",
+                 "reply_markup": keyboard(((key, title) for key, (title, _) in SECTIONS.items()), back=False)}
     else:
         try:
             with database() as execute:
