@@ -57,6 +57,7 @@ def respond(execute, chat, text, contact, sections):
     for key in ("courses", "support", "levels"):
         targets.update(dict.fromkeys(CHOICES[key], key))
     key = targets.get(text)
+    registered = False
     member = execute("SELECT phone,pending FROM members WHERE chat=?", (chat,)).fetchone()
     pending = member[1] if member else None
     if not member or not member[0]:
@@ -77,10 +78,12 @@ def respond(execute, chat, text, contact, sections):
             if contact and contact.get("user_id") != chat:
                 phone = None
         if not phone:
-            return {"text": "برای ثبت‌نام، شماره موبایل خود را در همین چت وارد کنید. شماره در آکادمی ذخیره می‌شود.\nنمونهٔ قالب: 09xxxxxxxxx یا شماره با کد کشور",
-                    "reply_markup": keyboard([])}
+            return {"text": "برای ثبت‌نام، روی «📱 ارسال شماره من» بزنید یا شماره‌تان را در همین چت تایپ کنید. شماره در آکادمی ذخیره می‌شود.\nنمونهٔ قالب: 09xxxxxxxxx یا شماره با کد کشور",
+                    "reply_markup": {"keyboard": [[{"text": "📱 ارسال شماره من", "request_contact": True}]],
+                                     "resize_keyboard": True, "one_time_keyboard": True}}
         execute("UPDATE members SET phone=?,registered=CAST(CURRENT_TIMESTAMP AS TEXT),pending=NULL WHERE chat=?", (phone, chat))
         key, text = pending, ""
+        registered = True
     if key == "courses" and text in CHOICES["courses"]:
         execute("UPDATE members SET course=?,pending='level' WHERE chat=?", (text, chat))
         return {"text": f"{text}\nسطح تجربه‌ات در معامله‌گری چقدره؟", "reply_markup": section_keyboard("levels")}
@@ -91,7 +94,7 @@ def respond(execute, chat, text, contact, sections):
         execute("UPDATE members SET topic=? WHERE chat=?", (text, chat))
         return {"text": f"{text}\n\n{sections['support'][1]}", "reply_markup": section_keyboard("support")}
     if key in ("courses", "support"):
-        return {"text": "کدام دوره مدنظرت است؟" if key == "courses" else "دربارهٔ چه موضوعی سؤال داری؟", "reply_markup": section_keyboard(key)}
+        return {"registered": registered, "text": "کدام دوره مدنظرت است؟" if key == "courses" else "دربارهٔ چه موضوعی سؤال داری؟", "reply_markup": section_keyboard(key)}
     if key in sections:
-        return {"text": sections[key][1], "reply_markup": keyboard([])}
+        return {"registered": registered, "text": sections[key][1], "reply_markup": keyboard([])}
     return {"text": "از منوی اصلی یک بخش را انتخاب کن.", "reply_markup": keyboard([])}

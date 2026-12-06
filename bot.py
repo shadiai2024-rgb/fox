@@ -81,6 +81,11 @@ def handle_update(token, update):
         except DatabaseUnavailable:
             logging.error("Registration database unavailable")
             reply = {"text": "ثبت‌نام موقتاً در دسترس نیست. لطفاً کمی بعد دوباره امتحان کن."}
+    if reply.pop("registered", False):
+        telegram_request(token, "sendMessage", {
+            "chat_id": chat["id"], "text": "شماره‌ات ثبت شد. ✅",
+            "reply_markup": {"remove_keyboard": True},
+        })
     telegram_request(token, "sendMessage", {"chat_id": chat["id"], **reply})
 
 
