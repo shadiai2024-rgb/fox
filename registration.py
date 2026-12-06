@@ -8,6 +8,7 @@ from pathlib import Path
 
 CHOICES = json.loads((Path(__file__).parent / "content/choices.json").read_text(encoding="utf-8"))
 BACK = "↩️ منوی اصلی"
+NAME_PROMPT = "لطفاً نام و نام خانوادگی‌ات را در یک پیام بنویس.\nمثال: علی رضایی"
 
 
 class DatabaseUnavailable(RuntimeError):
@@ -31,7 +32,15 @@ def database():
         with closing(connection) as db, db:
             db.execute("""CREATE TABLE IF NOT EXISTS members (
                 chat BIGINT PRIMARY KEY, phone TEXT, pending TEXT, course TEXT,
-                level TEXT, topic TEXT, registered TEXT)""")
+                level TEXT, topic TEXT, registered TEXT, full_name TEXT)""")
+            columns = {column[0] for column in db.execute("SELECT * FROM members LIMIT 0").description}
+            if "full_name" not in columns:
+                if url:
+                    db.execute("ALTER TABLE members ADD COLUMN IF NOT EXISTS full_name TEXT")
+                else:
+                    db.execute("BEGIN IMMEDIATE")
+                    if not any(row[1] == "full_name" for row in db.execute("PRAGMA table_info(members)")):
+                        db.execute("ALTER TABLE members ADD COLUMN full_name TEXT")
 
             def execute(sql, params=()):
                 return db.execute(sql.replace("?", "%s") if url else sql, params)
@@ -57,8 +66,7 @@ def respond(execute, chat, text, contact, sections):
     for key in ("courses", "support", "levels"):
         targets.update(dict.fromkeys(CHOICES[key], key))
     key = targets.get(text)
-    registered = False
-    member = execute("SELECT phone,pending FROM members WHERE chat=?", (chat,)).fetchone()
+    member = execute("SELECT phone,pending,full_name FROM members WHERE chat=?", (chat,)).fetchone()
     pending = member[1] if member else None
     if not member or not member[0]:
         if key or not pending:
@@ -81,9 +89,26 @@ def respond(execute, chat, text, contact, sections):
             return {"text": "برای ثبت‌نام، روی «📱 ارسال شماره من» بزنید یا شماره‌تان را در همین چت تایپ کنید. شماره در آکادمی ذخیره می‌شود.\nنمونهٔ قالب: 09xxxxxxxxx یا شماره با کد کشور",
                     "reply_markup": {"keyboard": [[{"text": "📱 ارسال شماره من", "request_contact": True}]],
                                      "resize_keyboard": True, "one_time_keyboard": True}}
-        execute("UPDATE members SET phone=?,registered=CAST(CURRENT_TIMESTAMP AS TEXT),pending=NULL WHERE chat=?", (phone, chat))
+        execute("UPDATE members SET phone=? WHERE chat=?", (phone, chat))
+        return {"text": NAME_PROMPT, "reply_markup": {"remove_keyboard": True}}
+
+    if not member[2]:
+        if key or pending not in sections:
+            destination = key if key in sections else pending if pending in sections else "courses"
+            execute("UPDATE members SET pending=? WHERE chat=?", (destination, chat))
+            return {"text": NAME_PROMPT}
+        name = " ".join(text.split())
+        words = name.split()
+        if contact or len(name) > 100 or len(words) < 2 or not all(
+            word[0].isalpha() and all(char.isalpha() or char in "-’'‌" for char in word)
+            for word in words
+        ):
+            return {"text": NAME_PROMPT}
+        execute("""UPDATE members SET full_name=?,pending=NULL,
+                   registered=COALESCE(registered,CAST(CURRENT_TIMESTAMP AS TEXT))
+                   WHERE chat=?""", (name, chat))
         key, text = pending, ""
-        registered = True
+
     if key == "courses" and text in CHOICES["courses"]:
         execute("UPDATE members SET course=?,pending='level' WHERE chat=?", (text, chat))
         return {"text": f"{text}\nسطح تجربه‌ات در معامله‌گری چقدره؟", "reply_markup": section_keyboard("levels")}
@@ -94,7 +119,7 @@ def respond(execute, chat, text, contact, sections):
         execute("UPDATE members SET topic=? WHERE chat=?", (text, chat))
         return {"text": f"{text}\n\n{sections['support'][1]}", "reply_markup": section_keyboard("support")}
     if key in ("courses", "support"):
-        return {"registered": registered, "text": "کدام دوره مدنظرت است؟" if key == "courses" else "دربارهٔ چه موضوعی سؤال داری؟", "reply_markup": section_keyboard(key)}
+        return {"text": "کدام دوره مدنظرت است؟" if key == "courses" else "دربارهٔ چه موضوعی سؤال داری؟", "reply_markup": section_keyboard(key)}
     if key in sections:
-        return {"registered": registered, "text": sections[key][1], "reply_markup": keyboard([])}
+        return {"text": sections[key][1], "reply_markup": keyboard([])}
     return {"text": "از منوی اصلی یک بخش را انتخاب کن.", "reply_markup": keyboard([])}

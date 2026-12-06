@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 from registration import DatabaseUnavailable, CHOICES, database
 
-HEADINGS = ["شماره موبایل", "دوره", "سطح تجربه", "موضوع پشتیبانی", "تاریخ ثبت (UTC)"]
+HEADINGS = ["نام و نام خانوادگی", "شماره موبایل", "دوره", "سطح تجربه", "موضوع پشتیبانی", "تاریخ ثبت (UTC)"]
 failures = deque()
 lock = Lock()
 
@@ -73,10 +73,10 @@ class AdminHandler(BaseHTTPRequestHandler):
             return
         params = parse_qs(url.query)
         filters = {k: params[k][0] for k in ("course", "level", "topic") if params.get(k)}
-        where = "phone IS NOT NULL" + "".join(f" AND {key}=?" for key in filters)
+        where = "phone IS NOT NULL AND registered IS NOT NULL" + "".join(f" AND {key}=?" for key in filters)
         try:
             with database() as execute:
-                rows = execute("SELECT phone,course,level,topic,registered FROM members WHERE "
+                rows = execute("SELECT full_name,phone,course,level,topic,registered FROM members WHERE "
                                   + where + " ORDER BY registered DESC,chat", tuple(filters.values())).fetchall()
         except DatabaseUnavailable:
             self.reply(503, b"Database unavailable.")
